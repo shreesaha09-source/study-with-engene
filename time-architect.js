@@ -338,7 +338,8 @@
         for(let offset=0;offset<state.availability.horizon;offset++){
           const date=dateKey(addDays(now,offset));if(date>last)break;
           const earliest=date===todayValue?nextAvailableToday:0;
-          const slot=largestSlot(date,60,left,sessions,earliest,1440);
+          const latestEnd=date===last&&due&&due>=now?1440:2880;
+          const slot=largestSlot(date,60,left,sessions,earliest,latestEnd);
           if(slot){placed={date,...slot};break;}
         }
         if(!placed){unplaced.push(task.name);break;}
