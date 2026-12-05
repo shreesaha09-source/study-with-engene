@@ -53,8 +53,29 @@
   function timeString(value) { const h=Math.floor(value/60),m=value%60; return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'); }
   function clockString(value) { return timeString(((value%1440)+1440)%1440); }
   function dateOrdinal(value) { const [y,m,d]=String(value||'').split('-').map(Number); return Math.floor(Date.UTC(y,m-1,d)/86400000); }
+  function windowEndMinutes(start,end) { const startMin=minutes(start),endMin=minutes(end);return endMin<=startMin?endMin+1440:endMin; }
   function absoluteStart(session) { return dateOrdinal(session.date)*1440+minutes(session.start); }
   function absoluteEnd(session) { return absoluteStart(session)+session.duration; }
+  function availabilityWindowCovers(date,start,end) {
+    const day=parseDate(date).getDay(),previous=(day+6)%7;
+    return [ {index:day,shift:0}, {index:previous,shift:-1440} ].some(({index,shift})=>{
+      const window=state.availability.days[index];if(!window?.enabled||minutes(window.start)===minutes(window.end))return false;
+      const from=minutes(window.start)+shift,to=windowEndMinutes(window.start,window.end)+shift;
+      return start>=from&&end<=to;
+    });
+  }
+  function recurringBusyOverlap(date,start,end) {
+    const base=parseDate(date);
+    for(let offset=-1;offset<=1;offset++){
+      const day=addDays(base,offset).getDay(),shift=offset*1440;
+      for(const block of state.availability.busy){
+        if(!block.days.includes(day)||minutes(block.start)===minutes(block.end))continue;
+        const from=minutes(block.start)+shift,to=windowEndMinutes(block.start,block.end)+shift;
+        if(start<to&&end>from)return block;
+      }
+    }
+    return null;
+  }
   function normalizeState(raw) {
     raw=raw&&typeof raw==='object'?raw:{};
     const a=raw.availability&&typeof raw.availability==='object'?raw.availability:{};
@@ -62,9 +83,9 @@
       const item=Array.isArray(a.days)?a.days[i]:null;
       const fallback=DEFAULTS.availability.days[i];
       const start=validTime(item?.start,fallback.start),end=validTime(item?.end,fallback.end);
-      return {enabled:item?.enabled!==false,start,end:minutes(end)>minutes(start)?end:fallback.end};
+      return {enabled:item?.enabled!==false,start,end:minutes(end)!==minutes(start)?end:fallback.end};
     });
-    const busy=Array.isArray(a.busy)?a.busy.filter(x=>x&&Array.isArray(x.days)&&x.days.some(d=>Number.isInteger(Number(d))&&Number(d)>=0&&Number(d)<=6)).slice(0,30).map(x=>({id:cleanText(x.id,70)||makeId(),name:cleanText(x.name,50)||'Personal commitment',start:validTime(x.start,'08:00'),end:validTime(x.end,'09:00'),days:x.days.map(Number).filter(d=>d>=0&&d<=6)})).filter(x=>minutes(x.end)>minutes(x.start)):[];
+    const busy=Array.isArray(a.busy)?a.busy.filter(x=>x&&Array.isArray(x.days)&&x.days.some(d=>Number.isInteger(Number(d))&&Number(d)>=0&&Number(d)<=6)).slice(0,30).map(x=>({id:cleanText(x.id,70)||makeId(),name:cleanText(x.name,50)||'Personal commitment',start:validTime(x.start,'08:00'),end:validTime(x.end,'09:00'),days:x.days.map(Number).filter(d=>d>=0&&d<=6)})).filter(x=>minutes(x.end)!==minutes(x.start)):[];
     const sessions=Array.isArray(raw.sessions)?raw.sessions.slice(0,1500).map(x=>{
       const duration=Math.max(15,Math.min(240,Math.round((Number(x?.duration)||30)/5)*5));
       const start=validTime(x?.start,'16:00');
@@ -178,15 +199,11 @@
   };
   function recurringConflict(session) {
     const base=parseDate(session.date),day=base.getDay(),start=minutes(session.start),end=endMinute(session);
-    const window=state.availability.days[day];
-    if(!window?.enabled)return 'You marked '+DAY_NAMES[day]+' as unavailable. Change availability or choose another day.';
-    if(start<minutes(window.start)||start>=minutes(window.end)||(end<=1440&&end>minutes(window.end)))return 'This starts outside your '+DAY_SHORT[day]+' study hours ('+window.start+'–'+window.end+'). Adjust availability or choose another time.';
-    for(let offset=0;offset<=1;offset++){
-      const currentDay=addDays(base,offset).getDay(),partStart=offset===0?start:0,partEnd=Math.min(1440,end-offset*1440);
-      if(partEnd<=partStart)continue;
-      const block=state.availability.busy.find(b=>b.days.includes(currentDay)&&partStart<minutes(b.end)&&partEnd>minutes(b.start));
-      if(block)return 'This overlaps your '+block.name+' commitment on '+DAY_NAMES[currentDay]+' ('+block.start+'–'+block.end+'). Choose a different time.';
-    }
+    const previous=state.availability.days[(day+6)%7];
+    if(!state.availability.days[day]?.enabled&&!previous?.enabled)return 'You marked '+DAY_NAMES[day]+' as unavailable. Change availability or choose another day.';
+    if(!availabilityWindowCovers(session.date,start,end))return 'This falls outside your study hours. Adjust availability or choose a different time.';
+    const block=recurringBusyOverlap(session.date,start,end);
+    if(block)return 'This overlaps your '+block.name+' weekly commitment ('+block.start+'–'+block.end+'). Choose a different time.';
     return '';
   }
   function checkConflict(session, ignoreId) {
@@ -215,7 +232,7 @@
     const end=validTime(document.getElementById('taBlockEnd')?.value,'');
     const days=[...document.querySelectorAll('#modalContent .ta-days input:checked')].map(x=>Number(x.value));
     const err=document.getElementById('taBlockError');
-    if(!start||!end||minutes(end)<=minutes(start)){if(err)err.textContent='Choose a valid start and end time.';return;}
+    if(!start||!end||minutes(end)===minutes(start)){if(err)err.textContent='Choose different start and end times. The end may be after midnight.';return;}
     if(!days.length){if(err)err.textContent='Choose at least one day.';return;}
     state.availability.busy.push({id:makeId(),name,start,end,days});closeModal();saveState('Weekly commitment saved.');
   };
@@ -239,7 +256,7 @@
   window.taRemoveBlock=function(id){removeBlock(id);availabilityForm();};
   window.taSaveAvailability=function() {
     const next=state.availability.days.map((old,i)=>({enabled:Boolean(document.getElementById('taDayOn'+i)?.checked),start:validTime(document.getElementById('taDayStart'+i)?.value,old.start),end:validTime(document.getElementById('taDayEnd'+i)?.value,old.end)}));
-    if(next.some(d=>d.enabled&&minutes(d.end)<=minutes(d.start))){const e=document.getElementById('taAvailabilityError');if(e)e.textContent='For each available day, the end must be later than the start.';return;}
+    if(next.some(d=>d.enabled&&minutes(d.end)===minutes(d.start))){const e=document.getElementById('taAvailabilityError');if(e)e.textContent='For each available day, choose different start and end times. The end may be after midnight.';return;}
     state.availability.days=next;
     state.availability.breakMinutes=Math.max(0,Math.min(30,Number(document.getElementById('taBreakMinutes')?.value)||0));
     state.availability.maxPerDay=Math.max(60,Math.min(480,Number(document.getElementById('taDailyLimit')?.value)||180));
@@ -249,18 +266,29 @@
   function dayLoad(date,sessions=state.sessions) { return sessions.filter(s=>s.date===date).reduce((n,s)=>n+s.duration,0); }
   function scheduleSignature() { return JSON.stringify({sessions:state.sessions,availability:state.availability,tasks:tasksNow()}); }
   function intervalFree(date,start,duration,sessions=state.sessions) {
-    const day=parseDate(date).getDay(),end=start+duration,window=state.availability.days[day];
-    if(!window?.enabled||start<minutes(window.start)||end>minutes(window.end))return false;
+    const end=start+duration;
+    if(start<0||start>=1440||!availabilityWindowCovers(date,start,end))return false;
     if(dayLoad(date,sessions)+duration>state.availability.maxPerDay)return false;
-    if(state.availability.busy.some(b=>b.days.includes(day)&&start<minutes(b.end)&&end>minutes(b.start)))return false;
+    if(recurringBusyOverlap(date,start,end))return false;
     const gap=state.availability.breakMinutes;
     const candidateStart=dateOrdinal(date)*1440+start,candidateEnd=candidateStart+duration;
     return !sessions.some(s=>candidateStart<absoluteEnd(s)+gap&&candidateEnd>absoluteStart(s)-gap);
   }
   function availableSlot(date,duration,sessions=state.sessions,earliest=0) {
-    const day=parseDate(date).getDay(),window=state.availability.days[day];if(!window?.enabled)return null;
-    const startAt=Math.ceil(Math.max(minutes(window.start),earliest)/5)*5,endAt=minutes(window.end);
-    for(let start=startAt;start+duration<=endAt;start+=5)if(intervalFree(date,start,duration,sessions))return start;
+    const day=parseDate(date).getDay(),previous=(day+6)%7,ranges=[];
+    const window=state.availability.days[day];
+    if(window?.enabled&&minutes(window.start)!==minutes(window.end)){
+      ranges.push({start:minutes(window.start),end:windowEndMinutes(window.start,window.end)});
+    }
+    const overnight=state.availability.days[previous];
+    if(overnight?.enabled&&minutes(overnight.end)<minutes(overnight.start)){
+      ranges.push({start:0,end:windowEndMinutes(overnight.start,overnight.end)-1440});
+    }
+    for(const range of ranges){
+      const first=Math.ceil(Math.max(range.start,Number(earliest)||0,0)/5)*5;
+      const last=Math.min(1439,range.end-duration);
+      for(let start=first;start<=last;start+=5)if(intervalFree(date,start,duration,sessions))return start;
+    }
     return null;
   }
   function largestSlot(date,wanted,left,sessions,earliest=0) {
