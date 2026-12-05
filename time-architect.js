@@ -82,8 +82,9 @@
     const days=DAY_NAMES.map((_,i)=>{
       const item=Array.isArray(a.days)?a.days[i]:null;
       const fallback=DEFAULTS.availability.days[i];
-      const start=validTime(item?.start,fallback.start),end=validTime(item?.end,fallback.end);
-      return {enabled:item?.enabled!==false,start,end:minutes(end)!==minutes(start)?end:fallback.end};
+      let start=validTime(item?.start,fallback.start),end=validTime(item?.end,fallback.end);
+      if(minutes(end)===minutes(start)){start=fallback.start;end=fallback.end;}
+      return {enabled:item?.enabled!==false,start,end};
     });
     const busy=Array.isArray(a.busy)?a.busy.filter(x=>x&&Array.isArray(x.days)&&x.days.some(d=>Number.isInteger(Number(d))&&Number(d)>=0&&Number(d)<=6)).slice(0,30).map(x=>({id:cleanText(x.id,70)||makeId(),name:cleanText(x.name,50)||'Personal commitment',start:validTime(x.start,'08:00'),end:validTime(x.end,'09:00'),days:x.days.map(Number).filter(d=>d>=0&&d<=6)})).filter(x=>minutes(x.end)!==minutes(x.start)):[];
     const sessions=Array.isArray(raw.sessions)?raw.sessions.slice(0,1500).map(x=>{
@@ -291,8 +292,9 @@
     }
     return null;
   }
-  function largestSlot(date,wanted,left,sessions,earliest=0) {
-    for(let duration=Math.floor(Math.min(wanted,left)/5)*5;duration>=15;duration-=5){const start=availableSlot(date,duration,sessions,earliest);if(start!==null)return{start,duration};}
+  function largestSlot(date,wanted,left,sessions,earliest=0,latestEnd=1440) {
+    const availableMinutes=Math.max(0,latestEnd-earliest);
+    for(let duration=Math.floor(Math.min(wanted,left,availableMinutes)/5)*5;duration>=15;duration-=5){const start=availableSlot(date,duration,sessions,earliest);if(start!==null&&start+duration<=latestEnd)return{start,duration};}
     return null;
   }
   let pendingProposal=null;
@@ -336,7 +338,7 @@
         for(let offset=0;offset<state.availability.horizon;offset++){
           const date=dateKey(addDays(now,offset));if(date>last)break;
           const earliest=date===todayValue?nextAvailableToday:0;
-          const slot=largestSlot(date,60,left,sessions,earliest);
+          const slot=largestSlot(date,60,left,sessions,earliest,1440);
           if(slot){placed={date,...slot};break;}
         }
         if(!placed){unplaced.push(task.name);break;}
