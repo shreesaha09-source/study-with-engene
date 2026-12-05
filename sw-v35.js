@@ -1,4 +1,4 @@
-const CACHE_NAME = 'engene-studyverse-shell-v48';
+const CACHE_NAME = 'engene-studyverse-shell-v49';
 const APP_SHELL = [
   './',
   './index.html',
@@ -22,7 +22,7 @@ const APP_SHELL = [
   './calendar-enhancements.css?v=20261126-ecosystem-links',
   './study-ai.js',
   './mini-desk.js?v=20261127-shared-timer',
-  './time-architect.js?v=20261128-soft-limit-midnight',
+  './time-architect.js?v=20261205-overnight-windows',
   './calendar-enhancements.js?v=20261126-ecosystem-links',
   './firebase-config.js',
   './firebase-cloud-sync.js',
