@@ -1219,7 +1219,7 @@ function tickWorkspaceTimer(){
       const boundary=timer.endAt;
       if(timer.mode==='focus')accountWorkspaceStudyTime(boundary);
       timer.mode=timer.mode==='focus'?'break':'focus';
-      timer.remainderMs=0;timer.remaining=timer.durations[timer.mode];timer.accountedAt=boundary;timer.endAt=boundary+timer.remaining*1000;timer.paused=false;transitions++;
+      timer.remaining=timer.durations[timer.mode];timer.accountedAt=boundary;timer.endAt=boundary+timer.remaining*1000;timer.paused=false;transitions++;
     }
     if(transitions>=10000&&timer.endAt<=now){timer.remaining=timer.durations[timer.mode];timer.endAt=now+timer.remaining*1000;timer.accountedAt=now;}
     if(timer.endAt){accountWorkspaceStudyTime(now);timer.remaining=Math.max(0,Math.ceil((timer.endAt-now)/1000));}
@@ -1687,7 +1687,7 @@ document.addEventListener('keydown',event=>{
 <script src="firebase-cloud-sync.js?v=20261125-google-oauth-bridge"></script>
 <script src="studyverse-cloud.js?v=20261124-firebase-auth-firestore-sync"></script>
 <script src="mini-desk.js?v=20261127-shared-timer"></script>
-<script src="time-architect.js?v=20261128-soft-limit-midnight"></script>
+<script src="time-architect.js?v=20261205-overnight-windows"></script>
 <script src="calendar-enhancements.js?v=20261126-ecosystem-links"></script>
 
 <footer class="site-copyright" aria-label="Copyright">© 2026 shreesaha09-source · ENGENEVERSE original code, interface and design. All rights reserved. Third-party media remains with its respective owners.</footer></body>
